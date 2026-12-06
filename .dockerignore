@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+mobile
+docs
+storage
+.git
+*.md
+backend/tests
+backend/.env
+.env

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env
+nginx/ssl/https-server.inc
+nginx/ssl/redirect.inc
+storage/*
+!storage/.gitkeep
+*.log

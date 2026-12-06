@@ -1,0 +1,114 @@
+# Video Downloader — API + worker + PostgreSQL + Nginx
+# Uso: cp .env.example .env  (edite)  →  docker compose up -d --build
+name: videodl
+
+x-app: &app
+  build:
+    context: .
+    args:
+      YTDLP_CACHEBUST: ${YTDLP_CACHEBUST:-1}
+  image: videodl-app:latest
+  env_file: .env
+  environment:
+    NODE_ENV: production
+    DATABASE_URL: postgres://videodl:${POSTGRES_PASSWORD}@postgres:5432/videodl
+    STORAGE_LOCAL_DIR: /app/storage
+    TRUST_PROXY: "1"
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  networks: [internal]
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: videodl
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: videodl
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U videodl -d videodl"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [internal]
+    mem_limit: 256m
+
+  migrate:
+    <<: *app
+    command: ["node", "dist/scripts/migrate.js"]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    command: ["node", "dist/server.js"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    volumes:
+      - storage:/app/storage
+    read_only: true
+    tmpfs: ["/tmp"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    mem_limit: 384m
+
+  worker:
+    <<: *app
+    command: ["node", "dist/workers/worker.js"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    volumes:
+      - storage:/app/storage
+    tmpfs: ["/tmp"]
+    healthcheck:
+      # O worker não abre porta: considera-se saudável se consegue falar com o banco e achar as ferramentas.
+      test: ["CMD", "sh", "-c", "yt-dlp --version >/dev/null && ffmpeg -version >/dev/null && node -e \"const {Pool}=require('pg');const p=new Pool({connectionString:process.env.DATABASE_URL});p.query('select 1').then(()=>process.exit(0)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    # Limite de memória do FFmpeg/yt-dlp. Ajuste conforme o tamanho da VPS.
+    mem_limit: ${WORKER_MEM_LIMIT:-768m}
+    cpus: ${WORKER_CPUS:-1.0}
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - certbot-www:/var/www/certbot:ro
+      - letsencrypt:/etc/letsencrypt:ro
+    networks: [internal]
+    mem_limit: 64m
+
+  certbot:
+    image: certbot/certbot:latest
+    profiles: ["tools"]
+    volumes:
+      - certbot-www:/var/www/certbot
+      - letsencrypt:/etc/letsencrypt
+    networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  pgdata:
+  storage:
+  certbot-www:
+  letsencrypt:
