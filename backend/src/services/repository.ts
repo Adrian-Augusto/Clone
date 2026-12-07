@@ -49,6 +49,24 @@ export interface JobRecord {
   expiresAt?: Date;
 }
 
+export interface UserRecord {
+  id: string;
+  email: string;
+  passwordHash: string;
+  plan: 'free' | 'pro';
+  proUntil?: Date;
+  mpPreapprovalId?: string;
+  mpStatus?: string;
+  createdAt: Date;
+}
+
+export interface SessionRecord {
+  tokenHash: string;
+  userId: string;
+  createdAt: Date;
+  expiresAt: Date;
+}
+
 export interface CompletionData {
   fileName: string;
   fileKey: string;
@@ -90,4 +108,23 @@ export interface Repository {
   /** IDs de jobs ainda ativos/arquivos válidos (para varrer sobras no disco). */
   knownJobIds(): Promise<Set<string>>;
   ping(): Promise<void>;
+
+  /** Downloads do dono (conta ou aparelho) a partir de `since` que ainda contam para a cota diária. */
+  countQuotaUsed(ownerId: string, since: Date): Promise<number>;
+
+  /** Devolve undefined se o e-mail já existe. */
+  createUser(u: UserRecord): Promise<UserRecord | undefined>;
+  getUserByEmail(email: string): Promise<UserRecord | undefined>;
+  getUserById(id: string): Promise<UserRecord | undefined>;
+  getUserByPreapproval(preapprovalId: string): Promise<UserRecord | undefined>;
+  setUserPassword(id: string, passwordHash: string): Promise<void>;
+  setUserPreapproval(id: string, preapprovalId: string): Promise<void>;
+  setUserBilling(id: string, b: { plan: 'free' | 'pro'; proUntil?: Date; mpStatus?: string }): Promise<void>;
+
+  insertSession(s: SessionRecord): Promise<void>;
+  getSession(tokenHash: string): Promise<SessionRecord | undefined>;
+  deleteSession(tokenHash: string): Promise<void>;
+  /** Apaga as sessões da conta, exceto `exceptTokenHash` (se informado). */
+  deleteUserSessions(userId: string, exceptTokenHash?: string): Promise<number>;
+  deleteExpiredSessions(now: Date): Promise<number>;
 }

@@ -33,6 +33,7 @@ COPY --from=build /app/backend/dist ./dist
 COPY backend/package.json ./
 COPY backend/migrations ./migrations
 COPY python /app/python
+COPY web /app/web
 
 # O usuário "node" (uid 1000) já existe na imagem. O volume de armazenamento precisa pertencer a ele.
 RUN mkdir -p /app/storage && chown -R node:node /app/storage

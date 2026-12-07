@@ -1,6 +1,15 @@
 import { Pool } from 'pg';
 import type { Platform } from '../platforms/types';
-import type { AnalysisRecord, CompletionData, JobRecord, JobStage, JobStatus, Repository } from './repository';
+import type {
+  AnalysisRecord,
+  CompletionData,
+  JobRecord,
+  JobStage,
+  JobStatus,
+  Repository,
+  SessionRecord,
+  UserRecord,
+} from './repository';
 
 type Row = Record<string, unknown>;
 
@@ -23,6 +32,23 @@ function rowToAnalysis(r: Row): AnalysisRecord {
     createdAt: r.created_at as Date,
     expiresAt: r.expires_at as Date,
   };
+}
+
+function rowToUser(r: Row): UserRecord {
+  const u: UserRecord = {
+    id: r.id as string,
+    email: r.email as string,
+    passwordHash: r.password_hash as string,
+    plan: r.plan as 'free' | 'pro',
+    createdAt: r.created_at as Date,
+  };
+  const until = date(r.pro_until);
+  if (until) u.proUntil = until;
+  const pre = str(r.mp_preapproval_id);
+  if (pre) u.mpPreapprovalId = pre;
+  const st = str(r.mp_status);
+  if (st) u.mpStatus = st;
+  return u;
 }
 
 function rowToJob(r: Row): JobRecord {
@@ -173,7 +199,7 @@ export class PgRepository implements Repository {
 
   async failJob(id: string, errorCode: string, expiresAt: Date): Promise<void> {
     await this.pool.query(
-      `UPDATE jobs SET status = 'failed', stage = NULL, error_code = $2, finished_at = now(), expires_at = $3
+      `UPDATE jobs SET status = 'failed', quota_counted = false, stage = NULL, error_code = $2, finished_at = now(), expires_at = $3
        WHERE id = $1 AND status IN ('queued','processing')`,
       [id, errorCode, expiresAt],
     );
@@ -181,7 +207,7 @@ export class PgRepository implements Repository {
 
   async markCanceled(id: string, expiresAt: Date): Promise<void> {
     await this.pool.query(
-      `UPDATE jobs SET status = 'canceled', stage = NULL, finished_at = now(), expires_at = $2 WHERE id = $1 AND status IN ('queued','processing')`,
+      `UPDATE jobs SET status = 'canceled', quota_counted = false, stage = NULL, finished_at = now(), expires_at = $2 WHERE id = $1 AND status IN ('queued','processing')`,
       [id, expiresAt],
     );
   }
@@ -190,6 +216,7 @@ export class PgRepository implements Repository {
     const r = await this.pool.query(
       `UPDATE jobs SET
          status = CASE WHEN status = 'queued' THEN 'canceled' ELSE status END,
+         quota_counted = CASE WHEN status = 'queued' THEN false ELSE quota_counted END,
          cancel_requested = true,
          finished_at = CASE WHEN status = 'queued' THEN now() ELSE finished_at END,
          expires_at = CASE WHEN status = 'queued' THEN $2 ELSE expires_at END
@@ -207,7 +234,7 @@ export class PgRepository implements Repository {
 
   async failStale(heartbeatBefore: Date, expiresAt: Date): Promise<number> {
     const r = await this.pool.query(
-      `UPDATE jobs SET status = 'failed', stage = NULL, error_code = 'TIMEOUT', finished_at = now(), expires_at = $2
+      `UPDATE jobs SET status = 'failed', quota_counted = false, stage = NULL, error_code = 'TIMEOUT', finished_at = now(), expires_at = $2
        WHERE status = 'processing' AND heartbeat_at < $1`,
       [heartbeatBefore, expiresAt],
     );
@@ -231,6 +258,87 @@ export class PgRepository implements Repository {
 
   async purgeJobsFinishedBefore(before: Date): Promise<number> {
     const r = await this.pool.query(`DELETE FROM jobs WHERE status = 'expired' AND finished_at < $1`, [before]);
+    return r.rowCount ?? 0;
+  }
+
+  async countQuotaUsed(ownerId: string, since: Date): Promise<number> {
+    const r = await this.pool.query(
+      `SELECT count(*)::int AS n FROM jobs WHERE device_id = $1 AND quota_counted AND created_at >= $2`,
+      [ownerId, since],
+    );
+    return Number(r.rows[0]?.n ?? 0);
+  }
+
+  async createUser(u: UserRecord): Promise<UserRecord | undefined> {
+    const r = await this.pool.query(
+      `INSERT INTO users (id, email, password_hash, plan, created_at) VALUES ($1,$2,$3,'free',$4)
+       ON CONFLICT DO NOTHING RETURNING *`,
+      [u.id, u.email, u.passwordHash, u.createdAt],
+    );
+    return r.rows[0] ? rowToUser(r.rows[0]) : undefined;
+  }
+
+  async getUserByEmail(email: string): Promise<UserRecord | undefined> {
+    const r = await this.pool.query(`SELECT * FROM users WHERE lower(email) = lower($1)`, [email]);
+    return r.rows[0] ? rowToUser(r.rows[0]) : undefined;
+  }
+
+  async getUserById(id: string): Promise<UserRecord | undefined> {
+    const r = await this.pool.query(`SELECT * FROM users WHERE id = $1`, [id]);
+    return r.rows[0] ? rowToUser(r.rows[0]) : undefined;
+  }
+
+  async getUserByPreapproval(preapprovalId: string): Promise<UserRecord | undefined> {
+    const r = await this.pool.query(`SELECT * FROM users WHERE mp_preapproval_id = $1`, [preapprovalId]);
+    return r.rows[0] ? rowToUser(r.rows[0]) : undefined;
+  }
+
+  async setUserPassword(id: string, passwordHash: string): Promise<void> {
+    await this.pool.query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [id, passwordHash]);
+  }
+
+  async setUserPreapproval(id: string, preapprovalId: string): Promise<void> {
+    await this.pool.query(`UPDATE users SET mp_preapproval_id = $2 WHERE id = $1`, [id, preapprovalId]);
+  }
+
+  async setUserBilling(id: string, b: { plan: 'free' | 'pro'; proUntil?: Date; mpStatus?: string }): Promise<void> {
+    await this.pool.query(
+      `UPDATE users SET plan = $2, pro_until = $3, mp_status = COALESCE($4, mp_status) WHERE id = $1`,
+      [id, b.plan, b.proUntil ?? null, b.mpStatus ?? null],
+    );
+  }
+
+  async insertSession(s: SessionRecord): Promise<void> {
+    await this.pool.query(`INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES ($1,$2,$3,$4)`, [
+      s.tokenHash,
+      s.userId,
+      s.createdAt,
+      s.expiresAt,
+    ]);
+  }
+
+  async getSession(tokenHash: string): Promise<SessionRecord | undefined> {
+    const r = await this.pool.query(`SELECT * FROM sessions WHERE token_hash = $1`, [tokenHash]);
+    const x = r.rows[0];
+    return x
+      ? { tokenHash: x.token_hash as string, userId: x.user_id as string, createdAt: x.created_at as Date, expiresAt: x.expires_at as Date }
+      : undefined;
+  }
+
+  async deleteSession(tokenHash: string): Promise<void> {
+    await this.pool.query(`DELETE FROM sessions WHERE token_hash = $1`, [tokenHash]);
+  }
+
+  async deleteUserSessions(userId: string, exceptTokenHash?: string): Promise<number> {
+    const r = await this.pool.query(`DELETE FROM sessions WHERE user_id = $1 AND token_hash IS DISTINCT FROM $2`, [
+      userId,
+      exceptTokenHash ?? null,
+    ]);
+    return r.rowCount ?? 0;
+  }
+
+  async deleteExpiredSessions(now: Date): Promise<number> {
+    const r = await this.pool.query(`DELETE FROM sessions WHERE expires_at < $1`, [now]);
     return r.rowCount ?? 0;
   }
 

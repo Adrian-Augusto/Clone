@@ -6,7 +6,7 @@ import { logger } from './utils/logger';
 async function main(): Promise<void> {
   const env = getEnv();
   const c = await buildContainer(env);
-  const app = createApp({ env, repo: c.repo, storage: c.storage, analysis: c.analysis, jobs: c.jobs, monitor: c.monitor });
+  const app = createApp({ env, repo: c.repo, storage: c.storage, analysis: c.analysis, jobs: c.jobs, monitor: c.monitor, auth: c.auth, billing: c.billing });
   const server = app.listen(env.PORT, () => logger.info({ port: env.PORT }, 'API iniciada'));
   server.requestTimeout = 0; // downloads de arquivo podem demorar; o Nginx controla o limite
   server.headersTimeout = 20_000;

@@ -42,6 +42,10 @@ export class MediaController {
     res.status(job.deduplicated ? 200 : 202).json(job);
   };
 
+  quota = async (req: Request, res: Response): Promise<void> => {
+    res.json(await this.d.jobs.quota(req.deviceId));
+  };
+
   getJob = async (req: Request, res: Response): Promise<void> => {
     const id = idSchema.parse(req.params.id);
     res.json(await this.d.jobs.get(id, req.deviceId));

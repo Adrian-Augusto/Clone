@@ -1,11 +1,15 @@
 import type {
-  AnalysisRecord, CompletionData, JobRecord, JobStage, Repository,
+  AnalysisRecord, CompletionData, JobRecord, JobStage, Repository, SessionRecord, UserRecord,
 } from '../../src/services/repository';
 
 /** Repositório em memória usado SOMENTE nos testes (a produção usa PgRepository). */
 export class MemoryRepo implements Repository {
   analyses = new Map<string, AnalysisRecord>();
   jobs = new Map<string, JobRecord>();
+  users = new Map<string, UserRecord>();
+  sessions = new Map<string, SessionRecord>();
+  /** Jobs que não contam para a cota (falhos/cancelados). */
+  uncounted = new Set<string>();
 
   async ping() {}
   async insertAnalysis(a: AnalysisRecord) { this.analyses.set(a.id, { ...a }); }
@@ -60,16 +64,16 @@ export class MemoryRepo implements Repository {
   }
   async failJob(id: string, errorCode: string, expiresAt: Date) {
     const j = this.jobs.get(id);
-    if (j && ['queued', 'processing'].includes(j.status)) Object.assign(j, { status: 'failed', stage: undefined, errorCode, finishedAt: new Date(), expiresAt });
+    if (j && ['queued', 'processing'].includes(j.status)) { this.uncounted.add(id); Object.assign(j, { status: 'failed', stage: undefined, errorCode, finishedAt: new Date(), expiresAt }); }
   }
   async markCanceled(id: string, expiresAt: Date) {
     const j = this.jobs.get(id);
-    if (j && ['queued', 'processing'].includes(j.status)) Object.assign(j, { status: 'canceled', stage: undefined, finishedAt: new Date(), expiresAt });
+    if (j && ['queued', 'processing'].includes(j.status)) { this.uncounted.add(id); Object.assign(j, { status: 'canceled', stage: undefined, finishedAt: new Date(), expiresAt }); }
   }
   async requestCancel(id: string, expiresAt: Date) {
     const j = this.jobs.get(id);
     if (!j) return undefined;
-    if (j.status === 'queued') Object.assign(j, { status: 'canceled', cancelRequested: true, finishedAt: new Date(), expiresAt });
+    if (j.status === 'queued') { this.uncounted.add(id); Object.assign(j, { status: 'canceled', cancelRequested: true, finishedAt: new Date(), expiresAt }); }
     else if (j.status === 'processing') j.cancelRequested = true;
     return { ...j };
   }
@@ -78,7 +82,7 @@ export class MemoryRepo implements Repository {
     let n = 0;
     for (const j of this.jobs.values()) {
       if (j.status === 'processing' && j.heartbeatAt && j.heartbeatAt < before) {
-        Object.assign(j, { status: 'failed', errorCode: 'TIMEOUT', finishedAt: new Date(), expiresAt }); n++;
+        this.uncounted.add(j.id); Object.assign(j, { status: 'failed', errorCode: 'TIMEOUT', finishedAt: new Date(), expiresAt }); n++;
       }
     }
     return n;
@@ -99,5 +103,46 @@ export class MemoryRepo implements Repository {
   }
   async knownJobIds() {
     return new Set([...this.jobs.values()].filter((j) => ['queued', 'processing', 'completed'].includes(j.status)).map((j) => j.id));
+  }
+
+  async countQuotaUsed(ownerId: string, since: Date) {
+    return [...this.jobs.values()].filter((j) => j.deviceId === ownerId && !this.uncounted.has(j.id) && j.createdAt >= since).length;
+  }
+  async createUser(u: UserRecord) {
+    if ([...this.users.values()].some((x) => x.email.toLowerCase() === u.email.toLowerCase())) return undefined;
+    const r: UserRecord = { ...u, plan: 'free' };
+    this.users.set(r.id, r);
+    return { ...r };
+  }
+  async getUserByEmail(email: string) {
+    const u = [...this.users.values()].find((x) => x.email.toLowerCase() === email.toLowerCase());
+    return u ? { ...u } : undefined;
+  }
+  async getUserById(id: string) { const u = this.users.get(id); return u ? { ...u } : undefined; }
+  async getUserByPreapproval(pid: string) {
+    const u = [...this.users.values()].find((x) => x.mpPreapprovalId === pid);
+    return u ? { ...u } : undefined;
+  }
+  async setUserPassword(id: string, passwordHash: string) { const u = this.users.get(id); if (u) u.passwordHash = passwordHash; }
+  async setUserPreapproval(id: string, pid: string) { const u = this.users.get(id); if (u) u.mpPreapprovalId = pid; }
+  async setUserBilling(id: string, b: { plan: 'free' | 'pro'; proUntil?: Date; mpStatus?: string }) {
+    const u = this.users.get(id);
+    if (!u) return;
+    u.plan = b.plan;
+    if (b.proUntil) u.proUntil = b.proUntil; else delete u.proUntil;
+    if (b.mpStatus) u.mpStatus = b.mpStatus;
+  }
+  async insertSession(s: SessionRecord) { this.sessions.set(s.tokenHash, { ...s }); }
+  async getSession(h: string) { const s = this.sessions.get(h); return s ? { ...s } : undefined; }
+  async deleteSession(h: string) { this.sessions.delete(h); }
+  async deleteUserSessions(userId: string, except?: string) {
+    let n = 0;
+    for (const [h, s] of this.sessions) if (s.userId === userId && h !== except) { this.sessions.delete(h); n++; }
+    return n;
+  }
+  async deleteExpiredSessions(now: Date) {
+    let n = 0;
+    for (const [h, s] of this.sessions) if (s.expiresAt < now) { this.sessions.delete(h); n++; }
+    return n;
   }
 }

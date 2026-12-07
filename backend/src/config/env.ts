@@ -41,6 +41,21 @@ const schema = z.object({
   MAX_PARALLEL_ANALYSES: int(4, 1),
   /** Se definido, habilita GET /health/metrics (cabeçalho x-metrics-token). */
   METRICS_TOKEN: z.string().default(''),
+
+  /** Contas e cota. */
+  SESSION_TTL_DAYS: int(30, 1),
+  FREE_DAILY_LIMIT: int(3, 1),
+  DEVICE_DAILY_LIMIT: int(3, 1),
+  QUOTA_TIMEZONE: z.string().default('America/Sao_Paulo'),
+  /** false = só contas logadas baixam (use quando o app também tiver login). */
+  ALLOW_ANONYMOUS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+  WEB_DIR: z.string().default(''),
+
+  /** Assinatura via Mercado Pago. Sem MP_ACCESS_TOKEN o botão de assinar fica indisponível. */
+  MP_ACCESS_TOKEN: z.string().default(''),
+  MP_WEBHOOK_SECRET: z.string().default(''),
+  PRO_PRICE_BRL: z.coerce.number().positive().default(5.9),
+  PRO_GRACE_DAYS: int(3, 0),
 });
 
 export type Env = z.infer<typeof schema>;

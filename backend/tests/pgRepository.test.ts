@@ -42,7 +42,9 @@ beforeAll(async () => {
   server = pg;
   const port = (pg as unknown as { options: { port: number } }).options?.port;
   pool = new Pool({ connectionString: `postgres://postgres:pw@localhost:${port}/postgres` });
-  await pool.query(fs.readFileSync(path.resolve(__dirname, '../migrations/001_init.sql'), 'utf8'));
+  for (const f of ['001_init.sql', '002_accounts.sql']) {
+    await pool.query(fs.readFileSync(path.resolve(__dirname, '../migrations', f), 'utf8'));
+  }
   repo = new PgRepository(pool);
 }, 120_000);
 
@@ -148,5 +150,61 @@ d('PgRepository (PostgreSQL real)', () => {
     await repo.deleteExpiredAnalyses(new Date());
     expect(await repo.getAnalysis(old.id)).toBeUndefined();
     expect(await repo.getAnalysis(withJob.id)).toBeDefined();
+  });
+
+  it('contas: e-mail único sem diferenciar maiúsculas, billing e busca por assinatura', async () => {
+    const u = { id: crypto.randomUUID(), email: 'Ana@Exemplo.com', passwordHash: 'scrypt$x', plan: 'free' as const, createdAt: new Date() };
+    expect(await repo.createUser(u)).toMatchObject({ id: u.id, plan: 'free' });
+    expect(await repo.createUser({ ...u, id: crypto.randomUUID(), email: 'ana@exemplo.COM' })).toBeUndefined();
+    expect((await repo.getUserByEmail('ANA@exemplo.com'))?.id).toBe(u.id);
+    await repo.setUserPreapproval(u.id, 'pre-1');
+    expect((await repo.getUserByPreapproval('pre-1'))?.id).toBe(u.id);
+    const until = new Date(Date.now() + 86_400_000);
+    await repo.setUserBilling(u.id, { plan: 'pro', proUntil: until, mpStatus: 'authorized' });
+    const got = await repo.getUserById(u.id);
+    expect(got).toMatchObject({ plan: 'pro', mpStatus: 'authorized' });
+    expect(got?.proUntil?.getTime()).toBe(until.getTime());
+    await repo.setUserBilling(u.id, { plan: 'free' });
+    expect((await repo.getUserById(u.id))?.mpStatus).toBe('authorized');
+    expect((await repo.getUserById(u.id))?.proUntil).toBeUndefined();
+  });
+
+  it('sessões: criar, ler, apagar, apagar todas menos uma, expirar', async () => {
+    const userId = crypto.randomUUID();
+    await repo.createUser({ id: userId, email: `s-${userId}@x.com`, passwordHash: 'h', plan: 'free', createdAt: new Date() });
+    const mk = (h: string, ms: number) => ({ tokenHash: h, userId, createdAt: new Date(), expiresAt: new Date(Date.now() + ms) });
+    await repo.insertSession(mk('h1', 60_000));
+    await repo.insertSession(mk('h2', 60_000));
+    await repo.insertSession(mk('h3', -1000));
+    expect((await repo.getSession('h1'))?.userId).toBe(userId);
+    expect(await repo.deleteExpiredSessions(new Date())).toBe(1);
+    expect(await repo.deleteUserSessions(userId, 'h1')).toBe(1);
+    expect(await repo.getSession('h2')).toBeUndefined();
+    expect(await repo.getSession('h1')).toBeDefined();
+    await repo.deleteSession('h1');
+    expect(await repo.getSession('h1')).toBeUndefined();
+    await pool.query('DELETE FROM users WHERE id = $1', [userId]);
+  });
+
+  it('cota: conta jobs do dia e devolve a cota quando falha ou cancela', async () => {
+    const owner = `acct-${crypto.randomUUID()}`;
+    const since = new Date(Date.now() - 3600_000);
+    const mk = async () => {
+      const a = analysis({ deviceId: owner });
+      await repo.insertAnalysis(a);
+      return (await repo.insertJobOrGetExisting(job(a, { deviceId: owner }))).job;
+    };
+    const j1 = await mk();
+    const j2 = await mk();
+    const j3 = await mk();
+    const j4 = await mk();
+    expect(await repo.countQuotaUsed(owner, since)).toBe(4);
+    await repo.failJob(j1.id, 'EXTRACTION_FAILED', new Date(Date.now() + 60_000));
+    await repo.markCanceled(j2.id, new Date(Date.now() + 60_000));
+    expect(await repo.countQuotaUsed(owner, since)).toBe(2);
+    await repo.requestCancel(j3.id, new Date(Date.now() + 60_000)); // ainda na fila: cancela e devolve
+    expect(await repo.countQuotaUsed(owner, since)).toBe(1);
+    expect(await repo.countQuotaUsed(owner, new Date(Date.now() + 1000))).toBe(0);
+    expect((await repo.getJob(j4.id))?.status).toBe('queued');
   });
 });

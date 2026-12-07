@@ -26,6 +26,13 @@ export type ErrorCode =
   | 'TIMEOUT'
   | 'VALIDATION_ERROR'
   | 'FORBIDDEN'
+  | 'AUTH_REQUIRED'
+  | 'AUTH_UNAVAILABLE'
+  | 'INVALID_CREDENTIALS'
+  | 'EMAIL_TAKEN'
+  | 'WEAK_PASSWORD'
+  | 'DAILY_LIMIT_REACHED'
+  | 'PAYMENTS_UNAVAILABLE'
   | 'INTERNAL';
 
 const FRIENDLY: Record<ErrorCode, string> = {
@@ -52,6 +59,13 @@ const FRIENDLY: Record<ErrorCode, string> = {
   TIMEOUT: 'A operação demorou demais. Tente novamente.',
   VALIDATION_ERROR: 'Os dados enviados são inválidos.',
   FORBIDDEN: 'Acesso não autorizado.',
+  AUTH_REQUIRED: 'Entre na sua conta para continuar.',
+  AUTH_UNAVAILABLE: 'O login só funciona em conexão segura (HTTPS). Fale com o suporte.',
+  INVALID_CREDENTIALS: 'E-mail ou senha incorretos.',
+  EMAIL_TAKEN: 'Este e-mail já tem uma conta. Entre ou use outro e-mail.',
+  WEAK_PASSWORD: 'A senha precisa ter de 10 a 128 caracteres e não pode ser igual ao e-mail.',
+  DAILY_LIMIT_REACHED: 'Você usou seus downloads grátis de hoje. Assine o plano Pro para baixar sem limite.',
+  PAYMENTS_UNAVAILABLE: 'A assinatura ainda não está disponível. Tente novamente mais tarde.',
   INTERNAL: 'Algo deu errado do nosso lado. Tente novamente em instantes.',
 };
 
@@ -96,5 +110,12 @@ export const Errors = {
   busy: (d?: string) => new AppError('SERVER_BUSY', 503, d),
   timeout: (d?: string) => new AppError('TIMEOUT', 504, d),
   forbidden: () => new AppError('FORBIDDEN', 403),
+  authRequired: () => new AppError('AUTH_REQUIRED', 401),
+  authUnavailable: () => new AppError('AUTH_UNAVAILABLE', 503),
+  invalidCredentials: () => new AppError('INVALID_CREDENTIALS', 401),
+  emailTaken: () => new AppError('EMAIL_TAKEN', 409),
+  weakPassword: () => new AppError('WEAK_PASSWORD', 400),
+  dailyLimit: () => new AppError('DAILY_LIMIT_REACHED', 429),
+  paymentsUnavailable: (d?: string) => new AppError('PAYMENTS_UNAVAILABLE', 503, d),
   internal: (d?: string) => new AppError('INTERNAL', 500, d),
 };

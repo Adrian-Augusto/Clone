@@ -31,6 +31,18 @@ Resumo do que está implementado e **onde** (todos os itens têm testes automati
 - Logs estruturados (pino) não registram corpo nem *query string* (que contém assinaturas) e mascaram `authorization`, `cookie` e `token`.
 - Erros técnicos nunca chegam ao usuário: a API devolve mensagens fixas por código.
 
+## Contas, sessões e cota (versão web)
+
+- **Senhas:** `scrypt` (N=2^15, r=8, p=1) com sal aleatório por conta, comparação em tempo constante. Mínimo de 10 caracteres. Login responde igual para e-mail inexistente e senha errada e gasta o mesmo tempo nos dois casos.
+- **Sessão:** token aleatório de 256 bits entregue só em cookie `HttpOnly; Secure; SameSite=Strict` (nome `__Host-inovis_sid`, sem `Domain`). No banco fica apenas o SHA-256 do token. Sair apaga a sessão no servidor; "sair de todos os aparelhos" e a troca de senha derrubam as demais sessões.
+- **CSRF:** qualquer requisição que altere dados exige o cabeçalho `Origin` igual ao endereço público do serviço (inclusive cadastro e login).
+- **Força bruta:** limite por e-mail (5 falhas em 15 min) e por IP, mais o limitador geral.
+- **Nada do front é confiável:** quem está logado usa sempre a identidade da conta decidida pelo servidor; o cabeçalho `x-device-id` é ignorado. Um aparelho anônimo não pode assumir a identidade de uma conta (prefixo `acct-` reservado). A cota diária e o plano são conferidos no servidor, inclusive contra pedidos simultâneos.
+- **HTTPS obrigatório:** em produção, sem HTTPS (`PUBLIC_BASE_URL` com `http:`) cadastro e login ficam desligados.
+- **Página web:** Content-Security-Policy restritiva (`script-src 'self'`, sem scripts ou estilos inline), `frame-ancestors 'none'`, sem cookies de rastreamento nem de terceiros.
+- **Pagamento (Mercado Pago):** o plano Pro só é liberado depois de consultar a API do Mercado Pago com o nosso token; o corpo do webhook nunca é confiado. Com `MP_WEBHOOK_SECRET`, a assinatura `x-signature` (HMAC-SHA256) também é validada. Nenhum dado de cartão passa pelo nosso servidor.
+- Limite conhecido: não há confirmação de e-mail nem recuperação de senha por e-mail.
+
 ## Abuso e disponibilidade
 
 - *Rate limiting* por IP (geral, análise e download), limite de tarefas ativas por dispositivo, fila máxima, concorrência limitada por worker, recusa de novos downloads com pouco disco, timeouts de análise e de job.
@@ -39,7 +51,7 @@ Resumo do que está implementado e **onde** (todos os itens têm testes automati
 
 ## Limitações conhecidas
 
-- Não há autenticação de usuário: qualquer pessoa com a URL da API pode usá-la, dentro dos limites. Se for público, considere adicionar login/assinatura ou restringir por rede.
+- O app de celular ainda é anônimo (identificador por aparelho, 3 downloads por dia). Esse limite pode ser contornado limpando os dados do app. Os limites de contas da versão web são aplicados no servidor. Quando o app tiver login, use `ALLOW_ANONYMOUS=false`.
 - A conformidade com termos de uso das plataformas e direitos autorais é responsabilidade de quem opera e de quem usa o serviço. O app avisa para baixar apenas conteúdo permitido.
 - Plataformas mudam e bloqueiam com frequência; o `yt-dlp` precisa de atualizações (`scripts/update.sh`).
 

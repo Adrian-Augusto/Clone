@@ -11,7 +11,7 @@ jobs:
       run:
         working-directory: mobile
     env:
-      EXPO_PUBLIC_API_URL: http://3.136.214.81
+      EXPO_PUBLIC_API_URL: https://3-136-214-81.sslip.io
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

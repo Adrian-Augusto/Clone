@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inovis | Baixe vídeos do TikTok e do Instagram</title>
+  <meta name="description" content="Cole o link de um vídeo público do TikTok ou do Instagram e baixe só vídeo e áudio, sem metadados.">
+  <meta name="theme-color" content="#000000">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/" aria-label="Inovis, página inicial">
+      <svg class="mark" viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#FF6A00"/><path d="M16 7v12m0 0-5-5m5 5 5-5M9 24h14" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="word">inovis</span>
+    </a>
+    <nav class="who" id="who" hidden aria-label="Sua conta">
+      <span class="usage" id="usage"></span>
+      <button class="link" id="open-account" type="button">Conta</button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="titulo">
+      <h1 id="titulo">Cole o link.<br>Baixe o vídeo.</h1>
+      <p class="lead">Vídeos públicos do TikTok e do Instagram. Você recebe só o vídeo e o áudio, sem metadados, e o arquivo é apagado do servidor em 15 minutos.</p>
+    </section>
+
+    <div class="alert" id="alert" role="alert" hidden></div>
+
+    <!-- Entrar / criar conta -->
+    <section class="panel" id="view-auth" hidden aria-labelledby="auth-titulo">
+      <div class="tabs" role="tablist" aria-label="Acesso">
+        <button role="tab" id="tab-login" aria-selected="true" aria-controls="form-auth" type="button">Entrar</button>
+        <button role="tab" id="tab-register" aria-selected="false" aria-controls="form-auth" type="button">Criar conta</button>
+      </div>
+      <h2 id="auth-titulo" class="sr">Acesso à conta</h2>
+      <form id="form-auth" class="stack" novalidate>
+        <label for="email">E-mail</label>
+        <input id="email" name="email" type="email" autocomplete="email" inputmode="email" required>
+        <label for="password">Senha</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" minlength="10" maxlength="128" required>
+        <p class="hint" id="password-hint" hidden>Use de 10 a 128 caracteres.</p>
+        <button class="btn" id="auth-submit" type="submit">Entrar</button>
+      </form>
+    </section>
+
+    <!-- Baixar -->
+    <section id="view-app" hidden aria-label="Baixar vídeo">
+      <form class="finder" id="form-url" novalidate>
+        <label class="sr" for="url">Link do vídeo</label>
+        <input id="url" name="url" type="url" placeholder="Cole o link do TikTok ou do Instagram" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        <button class="btn" id="analyze" type="submit">Analisar</button>
+      </form>
+
+      <article class="result" id="result" hidden aria-live="polite">
+        <img class="thumb" id="thumb" alt="" width="108" height="144" referrerpolicy="no-referrer" hidden>
+        <div class="meta">
+          <h2 id="video-title"></h2>
+          <p class="sub" id="video-sub"></p>
+          <div class="pick" id="pick">
+            <label for="quality">Qualidade</label>
+            <select id="quality"></select>
+          </div>
+          <div class="done" id="done" hidden>
+            <a class="btn" id="file-link" href="#" download>Baixar arquivo</a>
+            <p class="sub" id="file-info"></p>
+          </div>
+          <div class="actions" id="actions">
+            <button class="btn" id="download" type="button">Baixar</button>
+          </div>
+          <div class="progress" id="progress" hidden>
+            <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Progresso do download"><i id="bar-fill"></i></div>
+            <p class="sub" id="progress-text">Na fila</p>
+            <button class="link" id="cancel" type="button">Cancelar</button>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <!-- Planos -->
+    <section class="plans" id="plans" aria-labelledby="planos-titulo">
+      <h2 id="planos-titulo">Planos</h2>
+      <div class="plan-grid">
+        <div class="plan">
+          <h3>Grátis</h3>
+          <p class="price">R$ 0</p>
+          <p class="sub">3 downloads por dia, renovados à meia-noite (horário de Brasília).</p>
+        </div>
+        <div class="plan pro">
+          <h3>Pro</h3>
+          <p class="price">R$ 5,90<span> por mês</span></p>
+          <p class="sub">Downloads sem limite diário. Cancele quando quiser.</p>
+          <button class="btn" id="subscribe" type="button" hidden>Assinar o Pro</button>
+          <p class="sub" id="pro-note" hidden></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Conta -->
+    <section class="panel" id="view-account" hidden aria-labelledby="conta-titulo">
+      <h2 id="conta-titulo">Sua conta</h2>
+      <p class="sub" id="account-line"></p>
+      <div class="row">
+        <button class="btn ghost" id="logout" type="button">Sair</button>
+        <button class="btn ghost" id="logout-all" type="button">Sair de todos os aparelhos</button>
+        <button class="btn ghost" id="cancel-sub" type="button" hidden>Cancelar assinatura</button>
+      </div>
+      <form id="form-password" class="stack" novalidate>
+        <h3>Trocar senha</h3>
+        <label for="pw-current">Senha atual</label>
+        <input id="pw-current" type="password" autocomplete="current-password" maxlength="128" required>
+        <label for="pw-next">Nova senha</label>
+        <input id="pw-next" type="password" autocomplete="new-password" minlength="10" maxlength="128" required>
+        <p class="hint">Trocar a senha encerra a sessão nos outros aparelhos.</p>
+        <button class="btn ghost" type="submit">Salvar nova senha</button>
+      </form>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Baixe só conteúdo público ou que você tem permissão para baixar. Não guardamos cookies nem senhas de outras plataformas, e não removemos marca d'água.</p>
+    <p>Inovis Tech</p>
+  </footer>
+</body>
+</html>

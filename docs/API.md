@@ -6,6 +6,27 @@ Base: `https://SEU_DOMINIO/api/v1/media`. Todas as respostas são JSON, exceto o
 
 Os endpoints (exceto arquivo/miniatura) exigem o cabeçalho `X-Device-Id`: um identificador anônimo gerado pelo app (16–64 caracteres `A-Za-z0-9-`). **Não é credencial**: serve apenas para separar histórico e aplicar limites por aparelho. Um dispositivo nunca enxerga análises ou jobs de outro.
 
+## Contas (versão web)
+
+Todas as rotas ficam em `/api/v1`. Requisições que alteram dados precisam do cabeçalho `Origin` do site. A sessão vai em cookie `HttpOnly`.
+
+| Rota | Descrição |
+|---|---|
+| `POST /auth/register` `{email, password}` | Cria a conta e já abre a sessão (201). |
+| `POST /auth/login` `{email, password}` | Abre a sessão. Erros: `INVALID_CREDENTIALS`, `RATE_LIMITED`. |
+| `POST /auth/logout` | Encerra a sessão atual. |
+| `POST /auth/logout-all` | Encerra todas as sessões da conta. |
+| `POST /auth/password` `{current, next}` | Troca a senha e derruba as outras sessões. |
+| `GET /auth/me` | `{user:{email,plan,proUntil?}, usage:{used,limit,resetsAt}}`. `limit: null` = Pro. |
+| `GET /media/quota` | Cota do dono atual (conta ou aparelho). |
+| `GET /billing/status` | `{enabled}`: se a assinatura está configurada. |
+| `POST /billing/subscribe` | Cria a assinatura de R$ 5,90 por mês no Mercado Pago e devolve `{url}`. |
+| `POST /billing/refresh` | Consulta o Mercado Pago e atualiza o plano. |
+| `POST /billing/cancel` | Cancela; o Pro vale até o fim do período pago. |
+| `POST /billing/webhook` | Notificações do Mercado Pago (`subscription_preapproval`, `subscription_authorized_payment`). |
+
+Erro novo: `DAILY_LIMIT_REACHED` (429) quando acabam os downloads grátis do dia.
+
 ## Erros
 
 ```json

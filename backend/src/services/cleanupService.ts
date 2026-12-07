@@ -48,6 +48,7 @@ export class CleanupService {
 
     await repo.purgeJobsFinishedBefore(new Date(now.getTime() - (this.d.keepExpiredRowsMs ?? 7 * 24 * 3600_000)));
     await repo.deleteExpiredAnalyses(now);
+    await repo.deleteExpiredSessions(now);
 
     const known = await repo.knownJobIds();
     const orphans = await storage.sweepOrphans(this.d.orphanAgeMs, (id) => known.has(id));

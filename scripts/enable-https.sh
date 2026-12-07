@@ -8,9 +8,11 @@ cd "$ROOT"
 DOMAIN="${1:-}"
 EMAIL="${2:-}"
 if [[ -z "$DOMAIN" || -z "$EMAIL" ]]; then
-  echo "Uso: $0 <dominio> <email>" >&2
+  echo "Uso: $0 <dominio> <email | ->   (use - para registrar sem e-mail)" >&2
   exit 1
 fi
+EMAIL_ARGS=(--email "$EMAIL")
+if [[ "$EMAIL" == "-" ]]; then EMAIL_ARGS=(--register-unsafely-without-email); fi
 if [[ ! "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]]; then
   echo "Domínio inválido." >&2
   exit 1
@@ -18,7 +20,7 @@ fi
 
 docker compose up -d nginx
 docker compose --profile tools run --rm certbot certonly --webroot -w /var/www/certbot \
-  -d "$DOMAIN" --email "$EMAIL" --agree-tos --no-eff-email --non-interactive
+  -d "$DOMAIN" "${EMAIL_ARGS[@]}" --agree-tos --no-eff-email --non-interactive
 
 sed "s|__DOMAIN__|${DOMAIN}|g" nginx/ssl/https-server.tpl > nginx/ssl/https-server.inc
 cp nginx/ssl/redirect.tpl nginx/ssl/redirect.inc

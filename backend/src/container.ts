@@ -1,6 +1,8 @@
 import type { Env } from './config/env';
 import { createDefaultRegistry } from './platforms';
 import { AnalysisService } from './services/analysisService';
+import { AuthService } from './services/authService';
+import { BillingService } from './services/billingService';
 import { CleanupService } from './services/cleanupService';
 import { JobService } from './services/jobService';
 import { MediaProcessor } from './services/mediaProcessor';
@@ -48,6 +50,15 @@ export async function buildContainer(env: Env) {
     maxQueuedPerDevice: env.MAX_QUEUED_JOBS_PER_DEVICE,
     maxQueueSize: 200,
     hasDiskSpace: () => monitor.hasDiskSpace(),
+    quota: { freeDailyLimit: env.FREE_DAILY_LIMIT, deviceDailyLimit: env.DEVICE_DAILY_LIMIT, timeZone: env.QUOTA_TIMEZONE },
+  });
+  const auth = new AuthService({ repo, sessionTtlMs: env.SESSION_TTL_DAYS * 24 * 3600_000 });
+  const billing = new BillingService(repo, {
+    accessToken: env.MP_ACCESS_TOKEN,
+    webhookSecret: env.MP_WEBHOOK_SECRET,
+    priceBrl: env.PRO_PRICE_BRL,
+    graceDays: env.PRO_GRACE_DAYS,
+    publicBaseUrl: env.PUBLIC_BASE_URL,
   });
   const cleanup = new CleanupService({
     repo,
@@ -55,5 +66,5 @@ export async function buildContainer(env: Env) {
     staleAfterMs: (env.JOB_TIMEOUT_SECONDS + 60) * 1000,
     orphanAgeMs: Math.max(env.JOB_TIMEOUT_SECONDS * 2, 1800) * 1000,
   });
-  return { repo, storage, local, registry, ytdlp, media, monitor, analysis, jobs, cleanup };
+  return { repo, storage, local, registry, ytdlp, media, monitor, analysis, jobs, cleanup, auth, billing };
 }

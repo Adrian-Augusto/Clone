@@ -3,6 +3,8 @@ import path from 'node:path';
 import { createApp } from '../../src/app';
 import { createDefaultRegistry } from '../../src/platforms';
 import { AnalysisService } from '../../src/services/analysisService';
+import { AuthService } from '../../src/services/authService';
+import { BillingService, type FetchFn } from '../../src/services/billingService';
 import { CleanupService } from '../../src/services/cleanupService';
 import { JobService } from '../../src/services/jobService';
 import { MediaProcessor } from '../../src/services/mediaProcessor';
@@ -37,6 +39,13 @@ export interface StackOpts {
   fileTtlMs?: number;
   rateLimit?: { max: number; analyze: number; download: number };
   hasDiskSpace?: () => Promise<boolean>;
+  quota?: { freeDailyLimit: number; deviceDailyLimit: number; timeZone: string };
+  baseUrl?: string;
+  allowAnonymous?: boolean;
+  webDir?: string;
+  mpToken?: string;
+  mpSecret?: string;
+  mpFetch?: FetchFn;
   followRedirects?: ConstructorParameters<typeof AnalysisService>[0]['followRedirects'];
 }
 
@@ -67,7 +76,14 @@ export async function createStack(o: StackOpts = {}) {
     fileTtlMs: o.fileTtlMs ?? 3_600_000, maxFileSizeBytes,
     maxQueuedPerDevice: o.maxQueuedPerDevice ?? 3, maxQueueSize: 100,
     hasDiskSpace: o.hasDiskSpace ?? (async () => true),
+    ...(o.quota ? { quota: o.quota } : {}),
   });
+  const auth = new AuthService({ repo, sessionTtlMs: 3600_000 * 24 });
+  const billing = new BillingService(
+    repo,
+    { accessToken: o.mpToken ?? '', webhookSecret: o.mpSecret ?? '', priceBrl: 5.9, graceDays: 3, publicBaseUrl: o.baseUrl ?? 'https://inovis.test' },
+    o.mpFetch,
+  );
   const runner = new JobRunner({
     repo, storage: local, ytdlp, media, registry, workerId: 'test-worker',
     maxConcurrent: o.maxConcurrent ?? 2, jobTimeoutMs: o.jobTimeoutMs ?? 20_000, fileTtlMs: o.fileTtlMs ?? 3_600_000,
@@ -79,12 +95,13 @@ export async function createStack(o: StackOpts = {}) {
     env: {
       TRUST_PROXY: 0, CORS_ORIGINS: '', FILE_URL_SECRET: SECRET, METRICS_TOKEN: 'metrics-token',
       RATE_LIMIT_WINDOW_SECONDS: 60, RATE_LIMIT_MAX: rl.max, RATE_LIMIT_ANALYZE_MAX: rl.analyze, RATE_LIMIT_DOWNLOAD_MAX: rl.download,
+      PUBLIC_BASE_URL: o.baseUrl ?? 'https://inovis.test', SESSION_TTL_DAYS: 1, ALLOW_ANONYMOUS: o.allowAnonymous ?? true, WEB_DIR: o.webDir ?? '',
     },
-    repo, storage: local, analysis, jobs, monitor,
+    repo, storage: local, analysis, jobs, monitor, auth, billing,
   });
   const dispose = async () => {
     await runner.stop(100).catch(() => undefined);
     fs.rmSync(root, { recursive: true, force: true });
   };
-  return { root, repo, local, registry, ytdlp, media, analysis, jobs, runner, cleanup, app, monitor, dispose, storageRoot: path.join(root, 'storage') };
+  return { root, repo, local, registry, ytdlp, media, analysis, jobs, runner, cleanup, app, monitor, auth, billing, dispose, storageRoot: path.join(root, 'storage') };
 }
