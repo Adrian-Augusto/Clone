@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -33,14 +34,24 @@ describe('detectContainer', () => {
 });
 
 describe('MediaProcessor.process', () => {
-  it('H.264/AAC em MP4: preserva o arquivo original (sem reprocessar)', async () => {
+  it('H.264/AAC em MP4: copia os fluxos e remove todos os metadados', async () => {
     const w = work();
-    const src = copy(fx.h264, w);
-    const before = fs.readFileSync(src);
+    const src = path.join(w, 'tagged.mp4');
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', fx.h264, '-c', 'copy',
+      '-metadata', 'title=Titulo secreto', '-metadata', 'artist=Autor', '-metadata', 'comment=algo',
+      '-metadata', 'creation_time=2020-01-02T03:04:05Z', '-metadata', 'location=+10.0+020.0/',
+      '-metadata:s:v:0', 'handler_name=Hnd', src]);
+    const tags = (f: string) => {
+      const j = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format_tags:stream_tags', '-of', 'json', f]).toString());
+      return JSON.stringify(j).toLowerCase();
+    };
+    expect(tags(src)).toContain('titulo secreto');
     const r = await proc().process(src, w);
-    expect(r.action).toBe('none');
-    expect(r.filePath).toBe(src);
-    expect(fs.readFileSync(r.filePath).equals(before)).toBe(true);
+    expect(r.action).toBe('remux');
+    const after = tags(r.filePath);
+    for (const k of ['titulo secreto', 'autor', 'algo', '2020-01-02', 'location', 'lavf', 'hnd']) expect(after).not.toContain(k);
+    const streams = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name', '-of', 'json', r.filePath]).toString()).streams;
+    expect(streams.map((x: { codec_type: string }) => x.codec_type).sort()).toEqual(['audio', 'video']);
     expect(r.probe.video).toMatchObject({ codec: 'h264', width: 320, height: 240 });
     expect(r.probe.durationSeconds).toBeGreaterThan(1.5);
     expect(r.thumbnailPath && fs.statSync(r.thumbnailPath).size).toBeGreaterThan(100);

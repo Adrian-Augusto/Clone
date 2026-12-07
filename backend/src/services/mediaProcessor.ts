@@ -152,12 +152,15 @@ export class MediaProcessor {
     const videoOk = probe.video.codec === 'h264' && (!probe.video.pixFmt || probe.video.pixFmt === 'yuv420p');
     const audioOk = !probe.audio || probe.audio.codec === 'aac';
 
-    if (container === 'mp4' && videoOk && audioOk) {
-      return { filePath: source, action: 'none' };
-    }
-
-    const out = path.join(outDir, 'video.mp4');
-    const args = ['-v', 'error', '-y', '-i', source, '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn'];
+    // Sempre gera um MP4 só com vídeo e áudio, sem metadados (título, autor, data, local, encoder, capítulos).
+    // Quando o vídeo/áudio já são compatíveis, apenas copia os fluxos: a imagem e o som não são alterados.
+    void container;
+    let out = path.join(outDir, 'video.mp4');
+    if (path.resolve(out) === path.resolve(source)) out = path.join(outDir, 'video-limpo.mp4');
+    const args = ['-v', 'error', '-y', '-i', source, '-map', '0:v:0', '-map', '0:a:0?', '-sn', '-dn',
+      '-map_metadata', '-1', '-map_chapters', '-1',
+      '-metadata:s:v:0', 'handler_name=', '-metadata:s:a:0', 'handler_name=',
+      '-fflags', '+bitexact', '-flags:v', '+bitexact', '-flags:a', '+bitexact'];
     let action: ProcessedMedia['action'];
     if (videoOk) {
       args.push('-c:v', 'copy');
