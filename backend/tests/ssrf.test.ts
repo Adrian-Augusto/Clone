@@ -146,3 +146,39 @@ describe('resolveRedirects', () => {
     expect(await codeAsync(() => resolveRedirects(parseSafeUrl('https://vm.tiktok.com/ZM1/'), { fetchImpl: f, lookup: publicLookup }))).toBe('CONTENT_UNAVAILABLE');
   });
 });
+
+import http from 'node:http';
+import { Agent, fetch as undiciFetch } from 'undici';
+import { makeConnectLookup } from '../src/utils/ssrf';
+
+describe('makeConnectLookup (Node 20+ com all:true)', () => {
+  it('conecta de verdade quando o IP é permitido', async () => {
+    const srv = http.createServer((_q, r) => { r.writeHead(301, { location: 'https://www.tiktok.com/x' }); r.end(); });
+    await new Promise<void>((ok) => srv.listen(0, '127.0.0.1', ok));
+    const port = (srv.address() as { port: number }).port;
+    const agent = new Agent({ connect: { lookup: makeConnectLookup(async () => ['127.0.0.1'], () => false) as never } });
+    try {
+      const r = await undiciFetch(`http://localhost:${port}/`, { redirect: 'manual', dispatcher: agent });
+      expect(r.status).toBe(301);
+    } finally {
+      await agent.close();
+      srv.close();
+    }
+  });
+
+  it('bloqueia IP interno e devolve o formato correto', async () => {
+    const run = (all: boolean) =>
+      new Promise<{ err: Error | null; res: unknown }>((ok) =>
+        makeConnectLookup(async () => ['10.0.0.5'])('x.tiktok.com', { all }, (err, res) => ok({ err, res })),
+      );
+    expect((await run(true)).err?.message).toBe('endereço bloqueado');
+    expect((await run(false)).err?.message).toBe('endereço bloqueado');
+  });
+
+  it('prefere IPv4 e devolve lista com all:true', async () => {
+    const r = await new Promise<unknown>((ok) =>
+      makeConnectLookup(async () => ['2606:4700::1', '93.184.216.34'])('a.tiktok.com', { all: true }, (_e, res) => ok(res)),
+    );
+    expect(r).toEqual([{ address: '93.184.216.34', family: 4 }, { address: '2606:4700::1', family: 6 }]);
+  });
+});

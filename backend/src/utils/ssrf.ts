@@ -151,28 +151,39 @@ export async function assertPublicHost(hostname: string, lookup: LookupFn = defa
   }
 }
 
+export function makeConnectLookup(lookup: LookupFn, isBlocked: (ip: string) => boolean = isPrivateIp) {
+  // Node 20+ chama o lookup com `all: true` (autoSelectFamily) e espera uma lista de {address, family};
+  // sem `all`, espera (err, address, family). Atendemos os dois formatos.
+  return (
+    hostname: string,
+    opts: { all?: boolean } | undefined,
+    cb: (err: Error | null, address: unknown, family?: number) => void,
+  ): void => {
+    lookup(hostname).then(
+      (addrs) => {
+        if (addrs.length === 0 || addrs.some((a) => isBlocked(a))) {
+          cb(new Error('endereço bloqueado'), opts?.all ? [] : '', 0);
+          return;
+        }
+        const ordered = [...addrs.filter((a) => net.isIPv4(a)), ...addrs.filter((a) => !net.isIPv4(a))];
+        if (opts?.all) {
+          cb(null, ordered.map((address) => ({ address, family: net.isIP(address) })));
+          return;
+        }
+        const first = ordered[0] as string;
+        cb(null, first, net.isIP(first));
+      },
+      (err: Error) => cb(err, opts?.all ? [] : '', 0),
+    );
+  };
+}
+
 /**
  * Dispatcher cujo `lookup` valida o IP no momento da conexão, fechando a janela de
  * DNS rebinding entre a checagem e o uso.
  */
 function createSafeAgent(lookup: LookupFn): Agent {
-  return new Agent({
-    connect: {
-      lookup: (hostname, _opts, cb) => {
-        lookup(hostname).then(
-          (addrs) => {
-            const ok = addrs.find((a) => !isPrivateIp(a));
-            if (!ok || addrs.some((a) => isPrivateIp(a))) {
-              cb(new Error('endereço bloqueado'), '', 0);
-              return;
-            }
-            cb(null, ok, net.isIP(ok));
-          },
-          (err: Error) => cb(err, '', 0),
-        );
-      },
-    },
-  });
+  return new Agent({ connect: { lookup: makeConnectLookup(lookup) as never } });
 }
 
 export interface FetchLike {
