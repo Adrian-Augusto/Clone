@@ -9,6 +9,10 @@ export function classifyCommonExtractionError(stderr: string): AppError {
   if (/(login required|log in|sign in|logged-in|cookies|authentication|age-restricted|confirm your age)/.test(s)) {
     return Errors.loginRequired(stderr.slice(0, 500));
   }
+  if (/(ip address is blocked|blocked from accessing)/.test(s)) {
+    // A plataforma recusou o IP do servidor. Não tentamos contornar: apenas informamos com precisão.
+    return Errors.extraction(`bloqueio da plataforma ao IP do servidor: ${stderr.slice(0, 500)}`);
+  }
   if (/(not available|unavailable|has been removed|video was deleted|404|not found|does not exist|no video|no video formats)/.test(s)) {
     return Errors.unavailable(stderr.slice(0, 500));
   }
